@@ -1,0 +1,113 @@
+-- AutoFarm + Quest
+-- อยู่ใต้เท้าศัตรู 5-10 studs, นอนหงายหน้าขึ้นฟ้า, โจมตี+รับเควสอัตโนมัติ
+
+local P,S,R=game:GetService("Players"),game:GetService("RunService"),game:GetService("ReplicatedStorage")
+local LP=P.LocalPlayer
+
+local ATTACK_DELAY,QUEST_DELAY=0.15,3
+local enabled=false
+local target=nil
+local lastQuestTick=0
+
+local attackRemote=R:WaitForChild("BridgeNet2"):WaitForChild("dataRemoteEvent")
+local Network=R:WaitForChild("Network")
+local questObject=R.Modules.Client.TalkNpc.Quests["QuestGiver (Lv.1-Lv.50)"].Quest
+local questRemote
+
+local function FindQuestRemote()
+    for _,r in ipairs(Network:GetChildren()) do
+        if r:IsA("RemoteEvent") then
+            if pcall(function() r:FireServer("RequestQuest",questObject) end) then
+                return r
+            end
+        end
+    end
+end
+local function EnsureQuestRemote()
+    if not questRemote then questRemote=FindQuestRemote() end
+    return questRemote
+end
+
+local function GetEnemy()
+    for _,v in pairs(workspace:WaitForChild("AI/Player"):GetChildren()) do
+        if v.Name=="Human" and v:FindFirstChild("Humanoid") and v:FindFirstChild("HumanoidRootPart") and v.Humanoid.Health>0 then
+            return v
+        end
+    end
+end
+
+local function HasQuest()
+    local data=LP:FindFirstChild("Data")
+    if not data then return false end
+    local q=data:FindFirstChild("Quest")
+    if not q then return false end
+    if q:IsA("StringValue") then return q.Value~="" end
+    if q:IsA("IntValue") then return q.Value~=0 end
+    if q:IsA("Folder") then return #q:GetChildren()>0 end
+    return false
+end
+
+local function AutoAttack()
+    task.spawn(function()
+        while enabled do
+            if target and target:FindFirstChild("Humanoid") and target.Humanoid.Health>0 then
+                pcall(function() attackRemote:FireServer({"NormalAttack","\t"}) end)
+            end
+            task.wait(ATTACK_DELAY)
+        end
+    end)
+end
+
+local function AutoQuest()
+    task.spawn(function()
+        while enabled do
+            if not HasQuest() and tick()-lastQuestTick>QUEST_DELAY then
+                lastQuestTick=tick()
+                local qr=EnsureQuestRemote()
+                if qr then pcall(function() qr:FireServer("RequestQuest",questObject) end) end
+            end
+            task.wait(0.5)
+        end
+    end)
+end
+
+S.RenderStepped:Connect(function()
+    if not enabled then return end
+    local char=LP.Character
+    if not (char and char:FindFirstChild("HumanoidRootPart") and char:FindFirstChild("Humanoid")) then return end
+
+    local hrp=char.HumanoidRootPart
+    local hum=char.Humanoid
+    hum.AutoRotate=false
+    hum.PlatformStand=true
+
+    if not target or target.Humanoid.Health<=0 then target=GetEnemy() end
+    if not target then return end
+
+    local enemyHRP=target.HumanoidRootPart
+    local underPos=enemyHRP.Position-Vector3.new(0,math.random(5,10),0)
+    hrp.CFrame=hrp.CFrame:Lerp(CFrame.new(underPos)*CFrame.Angles(math.rad(90),0,0),0.25)
+end)
+
+-- ================= UI =================
+local Library=loadstring(game:HttpGet("https://raw.githubusercontent.com/xHeptc/Kavo-UI-Library/main/source.lua"))()
+local Win=Library.CreateLib("Hee","DarkTheme")
+local Tab=Win:NewTab("Farm")
+local Sec=Tab:NewSection("Setting")
+
+-- Toggle Auto Farm + Quest
+Sec:NewToggle("Auto Farm + Quest","",function(state)
+    enabled=state
+    if enabled then AutoAttack();AutoQuest() else
+        target=nil;questRemote=nil
+        if LP.Character and LP.Character:FindFirstChild("Humanoid") then
+            LP.Character.Humanoid.AutoRotate=true
+            LP.Character.Humanoid.PlatformStand=false
+        end
+    end
+end)
+
+-- Keybind ซ่อน/แสดง UI
+Sec:NewKeybind("ย่อ","ซ่อน/แสดง UI",Enum.KeyCode.F,function()
+    Library:ToggleUI()
+end)
